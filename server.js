@@ -15,6 +15,7 @@ const userRoutes = require("./routes/users");
 const bookingRoutes = require("./routes/bookings");
 const contactRoutes = require("./routes/contact");
 const offerRoutes = require("./routes/offers");
+const adminRoutes = require("./routes/admin");
 
 const app = express();
 
@@ -75,6 +76,7 @@ app.use("/api/users", userRoutes);
 app.use("/api/bookings", bookingRoutes);
 app.use("/api/contact", contactRoutes);
 app.use("/api/offers", offerRoutes);
+app.use("/api/admin", adminRoutes);
 
 app.use((req, res) => {
   res.status(404).json({
