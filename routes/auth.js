@@ -171,6 +171,7 @@ router.post("/login", verifyCsrf, async (req, res, next) => {
   }
 });
 
+
 // Current logged-in user
 router.get("/me", requireAuth, async (req, res, next) => {
   try {
@@ -189,13 +190,15 @@ router.get("/me", requireAuth, async (req, res, next) => {
         id: user._id,
         name: user.name,
         email: user.email,
-        phone: user.phone
+        phone: user.phone,
+        role: user.role
       }
     });
   } catch (error) {
     next(error);
   }
 });
+
 
 // Logout
 router.post("/logout", verifyCsrf, (req, res) => {
