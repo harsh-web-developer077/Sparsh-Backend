@@ -9,6 +9,7 @@ const Offer = require("../models/Offer");
 
 const requireAuth = require("../middleware/auth");
 const { requireAdmin } = require("../middleware/auth");
+const { verifyCsrf } = require("../middleware/csrf");
 
 const router = express.Router();
 
@@ -21,11 +22,22 @@ const BOOKING_STATUSES = [
   "Cancelled"
 ];
 
-// All routes below require admin authentication.
+// All admin routes require authentication and admin role.
 router.use(requireAuth, requireAdmin);
 
+// Protect every data-changing request with CSRF verification.
+router.use((req, res, next) => {
+  if (["POST", "PATCH", "PUT", "DELETE"].includes(req.method)) {
+    return verifyCsrf(req, res, next);
+  }
 
-// 1. Dashboard overview
+  next();
+});
+
+// ==========================================
+// ADMIN OVERVIEW
+// ==========================================
+
 router.get("/overview", async (req, res) => {
   try {
     const [
@@ -60,15 +72,18 @@ router.get("/overview", async (req, res) => {
       }
     });
   } catch (error) {
+    console.error("Admin overview error:", error);
     res.status(500).json({
       success: false,
-      message: "Unable to load dashboard overview."
+      message: "Unable to load admin overview."
     });
   }
 });
 
+// ==========================================
+// USERS MANAGEMENT
+// ==========================================
 
-// 2. Get all users
 router.get("/users", async (req, res) => {
   try {
     const users = await User.find()
@@ -79,10 +94,10 @@ router.get("/users", async (req, res) => {
 
     res.json({
       success: true,
-      count: users.length,
       users
     });
   } catch (error) {
+    console.error("Admin users error:", error);
     res.status(500).json({
       success: false,
       message: "Unable to load users."
@@ -90,8 +105,10 @@ router.get("/users", async (req, res) => {
   }
 });
 
+// ==========================================
+// BOOKINGS MANAGEMENT
+// ==========================================
 
-// 3. Get all bookings
 router.get("/bookings", async (req, res) => {
   try {
     const filter = {};
@@ -108,16 +125,17 @@ router.get("/bookings", async (req, res) => {
     }
 
     const bookings = await Booking.find(filter)
+      .populate("user", "name email")
       .sort({ createdAt: -1 })
       .limit(200)
       .lean();
 
     res.json({
       success: true,
-      count: bookings.length,
       bookings
     });
   } catch (error) {
+    console.error("Admin bookings error:", error);
     res.status(500).json({
       success: false,
       message: "Unable to load bookings."
@@ -125,8 +143,6 @@ router.get("/bookings", async (req, res) => {
   }
 });
 
-
-// 4. Update booking status
 router.patch("/bookings/:id/status", async (req, res) => {
   try {
     const { id } = req.params;
@@ -165,6 +181,7 @@ router.patch("/bookings/:id/status", async (req, res) => {
       booking
     });
   } catch (error) {
+    console.error("Booking update error:", error);
     res.status(500).json({
       success: false,
       message: "Unable to update booking."
@@ -172,8 +189,10 @@ router.patch("/bookings/:id/status", async (req, res) => {
   }
 });
 
+// ==========================================
+// CUSTOMER MESSAGES
+// ==========================================
 
-// 5. Get customer messages
 router.get("/messages", async (req, res) => {
   try {
     const messages = await ContactMessage.find()
@@ -183,10 +202,10 @@ router.get("/messages", async (req, res) => {
 
     res.json({
       success: true,
-      count: messages.length,
       messages
     });
   } catch (error) {
+    console.error("Admin messages error:", error);
     res.status(500).json({
       success: false,
       message: "Unable to load messages."
@@ -194,8 +213,6 @@ router.get("/messages", async (req, res) => {
   }
 });
 
-
-// 6. Delete customer message
 router.delete("/messages/:id", async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
@@ -218,9 +235,10 @@ router.delete("/messages/:id", async (req, res) => {
 
     res.json({
       success: true,
-      message: "Customer message deleted."
+      message: "Message deleted successfully."
     });
   } catch (error) {
+    console.error("Message deletion error:", error);
     res.status(500).json({
       success: false,
       message: "Unable to delete message."
@@ -228,20 +246,23 @@ router.delete("/messages/:id", async (req, res) => {
   }
 });
 
+// ==========================================
+// OFFERS MANAGEMENT
+// ==========================================
 
-// 7. Get all offers
 router.get("/offers", async (req, res) => {
   try {
     const offers = await Offer.find()
       .sort({ createdAt: -1 })
+      .limit(200)
       .lean();
 
     res.json({
       success: true,
-      count: offers.length,
       offers
     });
   } catch (error) {
+    console.error("Admin offers error:", error);
     res.status(500).json({
       success: false,
       message: "Unable to load offers."
@@ -249,38 +270,46 @@ router.get("/offers", async (req, res) => {
   }
 });
 
-
-// 8. Create offer
 router.post("/offers", async (req, res) => {
   try {
     const {
       title,
-      description,
+      description = "",
       discountPercentage,
-      active,
-      expiresAt
+      active = true,
+      expiresAt = null
     } = req.body;
 
     if (
       typeof title !== "string" ||
       !title.trim() ||
-      typeof discountPercentage !== "number" ||
-      !Number.isFinite(discountPercentage) ||
-      discountPercentage < 0 ||
-      discountPercentage > 100
+      title.trim().length > 120
     ) {
       return res.status(400).json({
         success: false,
-        message: "Valid title and discount percentage are required."
+        message: "A valid offer title is required."
+      });
+    }
+
+    const discount = Number(discountPercentage);
+
+    if (
+      !Number.isFinite(discount) ||
+      discount < 0 ||
+      discount > 100
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Discount must be between 0 and 100."
       });
     }
 
     const offer = await Offer.create({
       title: title.trim(),
       description,
-      discountPercentage,
-      ...(typeof active === "boolean" ? { active } : {}),
-      ...(expiresAt !== undefined ? { expiresAt } : {})
+      discountPercentage: discount,
+      active: Boolean(active),
+      expiresAt: expiresAt || null
     });
 
     res.status(201).json({
@@ -289,15 +318,14 @@ router.post("/offers", async (req, res) => {
       offer
     });
   } catch (error) {
-    res.status(400).json({
+    console.error("Offer creation error:", error);
+    res.status(500).json({
       success: false,
-      message: error.message || "Unable to create offer."
+      message: "Unable to create offer."
     });
   }
 });
 
-
-// 9. Edit offer
 router.patch("/offers/:id", async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
@@ -330,6 +358,38 @@ router.patch("/offers/:id", async (req, res) => {
       });
     }
 
+    if (updates.title !== undefined) {
+      if (
+        typeof updates.title !== "string" ||
+        !updates.title.trim() ||
+        updates.title.trim().length > 120
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid offer title."
+        });
+      }
+
+      updates.title = updates.title.trim();
+    }
+
+    if (updates.discountPercentage !== undefined) {
+      const discount = Number(updates.discountPercentage);
+
+      if (
+        !Number.isFinite(discount) ||
+        discount < 0 ||
+        discount > 100
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Discount must be between 0 and 100."
+        });
+      }
+
+      updates.discountPercentage = discount;
+    }
+
     const offer = await Offer.findByIdAndUpdate(
       req.params.id,
       { $set: updates },
@@ -349,15 +409,14 @@ router.patch("/offers/:id", async (req, res) => {
       offer
     });
   } catch (error) {
-    res.status(400).json({
+    console.error("Offer update error:", error);
+    res.status(500).json({
       success: false,
-      message: error.message || "Unable to update offer."
+      message: "Unable to update offer."
     });
   }
 });
 
-
-// 10. Delete offer
 router.delete("/offers/:id", async (req, res) => {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) {
@@ -367,9 +426,7 @@ router.delete("/offers/:id", async (req, res) => {
       });
     }
 
-    const offer = await Offer.findByIdAndDelete(
-      req.params.id
-    );
+    const offer = await Offer.findByIdAndDelete(req.params.id);
 
     if (!offer) {
       return res.status(404).json({
@@ -383,6 +440,7 @@ router.delete("/offers/:id", async (req, res) => {
       message: "Offer deleted successfully."
     });
   } catch (error) {
+    console.error("Offer deletion error:", error);
     res.status(500).json({
       success: false,
       message: "Unable to delete offer."
