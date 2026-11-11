@@ -30,6 +30,12 @@ const userSchema = new mongoose.Schema({
     maxlength: 20
   },
 
+  role: {
+    type: String,
+    enum: ["customer", "admin"],
+    default: "customer"
+  },
+
   createdAt: {
     type: Date,
     default: Date.now
