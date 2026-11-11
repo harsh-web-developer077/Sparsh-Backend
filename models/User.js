@@ -24,16 +24,16 @@ const userSchema = new mongoose.Schema({
     select: false
   },
 
+  role: {
+  type: String,
+  enum: ["customer", "admin"],
+  default: "customer"
+},
+
   phone: {
     type: String,
     default: "",
     maxlength: 20
-  },
-
-  role: {
-    type: String,
-    enum: ["customer", "admin"],
-    default: "customer"
   },
 
   createdAt: {
