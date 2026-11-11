@@ -1,11 +1,12 @@
 
 const jwt = require("jsonwebtoken");
+const User = require("../models/User");
 
 const COOKIE_NAME = process.env.COOKIE_NAME || "sparsh_token";
 
 function requireAuth(req, res, next) {
   try {
-    const token = req.cookies[COOKIE_NAME];
+    const token = req.cookies?.[COOKIE_NAME];
 
     if (!token) {
       return res.status(401).json({
@@ -41,4 +42,27 @@ function requireAuth(req, res, next) {
   }
 }
 
+async function requireAdmin(req, res, next) {
+  try {
+    const user = await User.findById(req.user.id)
+      .select("role");
+
+    if (!user || user.role !== "admin") {
+      return res.status(403).json({
+        success: false,
+        message: "Admin access denied."
+      });
+    }
+
+    req.user.role = user.role;
+    next();
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Unable to verify admin access."
+    });
+  }
+}
+
 module.exports = requireAuth;
+module.exports.requireAdmin = requireAdmin;
