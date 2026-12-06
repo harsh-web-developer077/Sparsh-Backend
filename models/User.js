@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 
 const userSchema = new mongoose.Schema({
@@ -8,38 +7,32 @@ const userSchema = new mongoose.Schema({
     trim: true,
     maxlength: 80
   },
-
   email: {
     type: String,
     required: true,
     unique: true,
     lowercase: true,
     trim: true,
-    maxlength: 150
+    maxlength: 150,
+    index: true
   },
-
   password: {
     type: String,
     required: true,
     select: false
   },
-
   role: {
-  type: String,
-  enum: ["customer", "admin"],
-  default: "customer"
-},
-
+    type: String,
+    enum: ["customer", "admin"],
+    default: "customer"
+  },
   phone: {
     type: String,
     default: "",
     maxlength: 20
-  },
-
-  createdAt: {
-    type: Date,
-    default: Date.now
   }
+}, {
+  timestamps: true
 });
 
 module.exports = mongoose.model("User", userSchema);

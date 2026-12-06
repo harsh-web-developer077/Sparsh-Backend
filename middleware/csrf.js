@@ -17,7 +17,6 @@ function issueCsrfToken(req, res, next) {
     maxAge: 24 * 60 * 60 * 1000
   });
 
-  // Keep the newly generated token available to the route.
   req.csrfToken = token;
   next();
 }
@@ -28,21 +27,20 @@ function verifyCsrf(req, res, next) {
 
   if (
     typeof cookieToken !== "string" ||
-    typeof headerToken !== "string"
+    typeof headerToken !== "string" ||
+    !/^[a-f0-9]{64}$/i.test(cookieToken) ||
+    !/^[a-f0-9]{64}$/i.test(headerToken)
   ) {
     return res.status(403).json({
       success: false,
-      message: "CSRF token missing. Refresh the page and try again."
+      message: "CSRF token missing or invalid. Refresh the page and try again."
     });
   }
 
   const cookieBuffer = Buffer.from(cookieToken);
   const headerBuffer = Buffer.from(headerToken);
 
-  if (
-    cookieBuffer.length !== headerBuffer.length ||
-    !crypto.timingSafeEqual(cookieBuffer, headerBuffer)
-  ) {
+  if (!crypto.timingSafeEqual(cookieBuffer, headerBuffer)) {
     return res.status(403).json({
       success: false,
       message: "Invalid CSRF token. Refresh the page and try again."
@@ -52,7 +50,4 @@ function verifyCsrf(req, res, next) {
   next();
 }
 
-module.exports = {
-  issueCsrfToken,
-  verifyCsrf
-};
+module.exports = { issueCsrfToken, verifyCsrf };

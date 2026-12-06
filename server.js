@@ -1,4 +1,3 @@
-
 require("dotenv").config();
 
 const express = require("express");
@@ -20,39 +19,50 @@ const adminRoutes = require("./routes/admin");
 const app = express();
 
 app.disable("x-powered-by");
+app.set("trust proxy", 1);
 app.use(helmet());
 
 const allowedOrigins = (process.env.FRONTEND_ORIGIN || "")
   .split(",")
-  .map(origin => origin.trim())
+  .map(origin => origin.trim().replace(/\/$/, ""))
   .filter(Boolean);
 
 app.use(cors({
   origin(origin, callback) {
-    if (!origin || allowedOrigins.includes(origin)) {
+    if (!origin || allowedOrigins.includes(origin.replace(/\/$/, ""))) {
       return callback(null, true);
     }
-
     return callback(new Error("Origin not allowed by CORS"));
   },
-  credentials: true
+  credentials: true,
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "X-CSRF-Token", "X-Admin-Key"]
 }));
 
 app.use(express.json({ limit: "20kb" }));
+app.use(express.urlencoded({ extended: false, limit: "20kb" }));
 app.use(cookieParser());
 
 app.use("/api/auth", rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 30,
   standardHeaders: true,
-  legacyHeaders: false
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many authentication attempts. Please try again later."
+  }
 }));
 
 app.use("/api/contact", rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 10,
   standardHeaders: true,
-  legacyHeaders: false
+  legacyHeaders: false,
+  message: {
+    success: false,
+    message: "Too many messages. Please try again later."
+  }
 }));
 
 app.get("/", (req, res) => {
@@ -63,11 +73,12 @@ app.get("/", (req, res) => {
 });
 
 app.get("/api/health", (req, res) => {
-  res.json({
-    success: true,
-    database: mongoose.connection.readyState === 1
-      ? "connected"
-      : "disconnected"
+  const connected = mongoose.connection.readyState === 1;
+
+  res.status(connected ? 200 : 503).json({
+    success: connected,
+    database: connected ? "connected" : "disconnected",
+    uptime: Math.floor(process.uptime())
   });
 });
 
@@ -86,7 +97,9 @@ app.use((req, res) => {
 });
 
 app.use((err, req, res, next) => {
-  console.error(err);
+  console.error("API error:", err.message);
+
+  if (res.headersSent) return next(err);
 
   if (err.message === "Origin not allowed by CORS") {
     return res.status(403).json({
@@ -95,40 +108,66 @@ app.use((err, req, res, next) => {
     });
   }
 
+  if (err.type === "entity.too.large") {
+    return res.status(413).json({
+      success: false,
+      message: "Request body is too large."
+    });
+  }
+
   res.status(err.status || 500).json({
     success: false,
-    message: err.message || "Internal server error."
+    message: err.status && err.status < 500
+      ? err.message
+      : "Internal server error."
   });
 });
 
 const PORT = process.env.PORT || 5000;
+let server;
 
 async function startServer() {
-  try {
-    if (!process.env.MONGODB_URI) {
-      throw new Error("MONGODB_URI is missing.");
-    }
+  if (!process.env.MONGODB_URI) {
+    throw new Error("MONGODB_URI is missing.");
+  }
 
-    if (!process.env.JWT_SECRET ||
-        process.env.JWT_SECRET.length < 32) {
-      throw new Error(
-        "JWT_SECRET must contain at least 32 characters."
-      );
-    }
+  if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+    throw new Error("JWT_SECRET must contain at least 32 characters.");
+  }
 
-    if (allowedOrigins.length === 0) {
-      throw new Error("FRONTEND_ORIGIN is missing.");
-    }
+  if (allowedOrigins.length === 0) {
+    throw new Error("FRONTEND_ORIGIN is missing.");
+  }
 
-    await connectDB();
+  await connectDB();
 
-    app.listen(PORT, () => {
-      console.log(`Sparsh API running on port ${PORT}`);
+  server = app.listen(PORT, () => {
+    console.log("Sparsh API running on port " + PORT);
+  });
+}
+
+async function shutdown(signal) {
+  console.log(signal + " received. Closing server...");
+
+  if (server) {
+    server.close(async () => {
+      try {
+        await mongoose.connection.close();
+        process.exit(0);
+      } catch (error) {
+        console.error("Shutdown error:", error.message);
+        process.exit(1);
+      }
     });
-  } catch (error) {
-    console.error("Server startup failed:", error.message);
-    process.exit(1);
+  } else {
+    process.exit(0);
   }
 }
 
-startServer();
+process.on("SIGTERM", () => shutdown("SIGTERM"));
+process.on("SIGINT", () => shutdown("SIGINT"));
+
+startServer().catch(error => {
+  console.error("Server startup failed:", error.message);
+  process.exit(1);
+});
